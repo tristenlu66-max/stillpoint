@@ -12,9 +12,24 @@ android {
         applicationId = "dev.tristen.tunnel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.2.6"
+        versionCode = 9
+        versionName = "0.3.0"
+        // Tests point this at a stand-in server: -PusageEndpoint=http://10.0.2.2:8099/
+        val usageEndpoint = providers.gradleProperty("usageEndpoint").getOrElse("https://vhflmbvjiajmhxxgxqpu.supabase.co/functions/v1/phone-usage")
+        buildConfigField("String", "USAGE_ENDPOINT", "\"$usageEndpoint\"")
     }
+    // 签名钥匙放在 GitHub Secrets 里，打包时才写到 te-release.keystore，不进仓库
+    val keystore = file("te-release.keystore")
+    if (keystore.exists()) {
+        signingConfigs.create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("TE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("TE_KEY_ALIAS") ?: "te"
+            keyPassword = System.getenv("TE_KEYSTORE_PASSWORD")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -34,4 +49,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

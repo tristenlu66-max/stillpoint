@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +41,8 @@ import kotlinx.coroutines.launch
 import java.text.Collator
 import java.util.Locale
 
-private val Ink = Color(0xFF173747); private val Moss = Color(0xFF2A9CBF)
-private val Paper = Color(0xFFF5FAFB); private val Mist = Color(0xFFE1F2F6)
+internal val Ink = Color(0xFF173747); internal val Moss = Color(0xFF2A9CBF)
+internal val Paper = Color(0xFFF5FAFB); internal val Mist = Color(0xFFE1F2F6)
 
 class MainActivity : ComponentActivity() {
     private var statusRevision by mutableIntStateOf(0)
@@ -58,21 +59,25 @@ class MainActivity : ComponentActivity() {
         // Permissions can change while the user is in Android Settings. Re-read
         // them when they return instead of leaving a stale “not working” label.
         statusRevision++
+        UsageSync.schedule(this)
+        UsageSync.nudge(this)
     }
 }
 
 @Composable private fun ShouYiApp(context: Context, statusRevision: Int) {
     var session by remember { mutableStateOf(FocusStore.get(context)) }
     var choosing by remember { mutableStateOf(false) }
+    var showingUsage by rememberSaveable { mutableStateOf(false) }
     MaterialTheme(colorScheme = lightColorScheme(primary = Moss, onPrimary = Color.White, surface = Paper, onSurface = Ink)) {
         Surface(color = Paper, modifier = Modifier.fillMaxSize()) {
             if (choosing) AppPicker(context, session.allowed, { allowed -> FocusStore.updateAllowed(context, allowed); session=FocusStore.get(context); choosing=false }, { choosing=false })
-            else Home(context, session, { session=FocusStore.get(context) }, { choosing=true }, statusRevision)
+            else if (showingUsage) UsageScreen(context, statusRevision) { showingUsage=false }
+            else Home(context, session, { session=FocusStore.get(context) }, { choosing=true }, { showingUsage=true }, statusRevision)
         }
     }
 }
 
-@Composable private fun Home(context: Context, session: FocusSession, refresh: () -> Unit, choose: () -> Unit, statusRevision: Int) {
+@Composable private fun Home(context: Context, session: FocusSession, refresh: () -> Unit, choose: () -> Unit, openUsage: () -> Unit, statusRevision: Int) {
     var task by remember(session.active) { mutableStateOf(session.task) }; var minutes by remember { mutableIntStateOf(50) }
     // statusRevision is intentionally read here: it changes whenever MainActivity
     // returns from Settings and triggers a fresh permission/service check.
@@ -94,6 +99,8 @@ class MainActivity : ComponentActivity() {
         }
         StatusRow("无障碍拦截", when { !access -> "需要开启"; connected -> "双通道守护已连接"; else -> "连接失活，点此重新开启" }, access && connected) { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         StatusRow("后台守护", if(batteryOk) "已允许后台运行" else "建议关闭电池优化", batteryOk) { requestBatteryExemption(context) }
+        val link = UsageStore.get(context)
+        StatusRow(if (link.paired) "给${link.viewer}看使用时长" else "使用时长", usageStatusText(context, link), link.paired && link.enabled && UsageSync.hasUsageAccess(context), openUsage)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -117,8 +124,8 @@ class MainActivity : ComponentActivity() {
 }
 @Composable private fun AppRow(app:LaunchableApp,checked:Boolean,onChange:(Boolean)->Unit){ Row(Modifier.fillMaxWidth().clickable{onChange(!checked)}.padding(vertical=11.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Mist),contentAlignment=Alignment.Center){Text(app.label.take(1),color=Moss,fontWeight=FontWeight.Bold)};Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(app.label,fontWeight=FontWeight.Medium);Text(app.packageName,fontSize=11.sp,color=Moss,maxLines=1)};Checkbox(checked,onChange)} }
 @Composable private fun AlphabetRail(letters:List<Char>,apps:List<LaunchableApp>,state:LazyListState,jump:(Char)->Unit){ Column(Modifier.fillMaxHeight().width(28.dp).padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.SpaceEvenly){letters.forEach{letter->Text(letter.toString(),fontSize=11.sp,color=Moss,modifier=Modifier.clickable{jump(letter)})}} }
-private data class LaunchableApp(val label:String,val packageName:String)
-private fun installedLaunchableApps(context:Context):List<LaunchableApp>{val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);return context.packageManager.queryIntentActivities(intent,0).asSequence().map{it.activityInfo.applicationInfo}.filter{it.packageName!=context.packageName}.distinctBy{it.packageName}.map{LaunchableApp(context.packageManager.getApplicationLabel(it).toString(),it.packageName)}.sortedWith(compareBy(Collator.getInstance(Locale.CHINA)){it.label}).toList()}
+internal data class LaunchableApp(val label:String,val packageName:String)
+internal fun installedLaunchableApps(context:Context):List<LaunchableApp>{val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);return context.packageManager.queryIntentActivities(intent,0).asSequence().map{it.activityInfo.applicationInfo}.filter{it.packageName!=context.packageName}.distinctBy{it.packageName}.map{LaunchableApp(context.packageManager.getApplicationLabel(it).toString(),it.packageName)}.sortedWith(compareBy(Collator.getInstance(Locale.CHINA)){it.label}).toList()}
 private fun appInitial(label:String):Char? { val latin = android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII").transliterate(label).trim(); return latin.firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#' }
 private fun isAccessibilityEnabled(context:Context):Boolean{val manager=context.getSystemService(AccessibilityManager::class.java);val mine=ComponentName(context,FocusAccessibilityService::class.java);return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any{ComponentName(it.resolveInfo.serviceInfo.packageName,it.resolveInfo.serviceInfo.name)==mine}}
 private fun isIgnoringBatteryOptimizations(context:Context)=context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)

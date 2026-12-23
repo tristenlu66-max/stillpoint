@@ -1,0 +1,3 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="usage_link.xml" />
+</full-backup-content>

@@ -33,6 +33,7 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
         FocusStore.markAccessibilityEvent(this)
+        UsageSync.nudge(this)
         val packageName = event.packageName?.toString() ?: return
         val session = FocusStore.get(this)
         if (packageName == FocusStore.SELF) {
