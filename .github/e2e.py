@@ -16,7 +16,7 @@ def find(text):
     print('NOT FOUND',text); print(re.findall(r'text="([^"]+)"',x)); shot('missing'); logs(); raise SystemExit(1)
 def logs():
     print(open('mock.log').read())
-    print(subprocess.run('adb logcat -d | grep -E "AndroidRuntime|tunnel" | tail -40',shell=True,capture_output=True,text=True).stdout)
+    print(subprocess.run('adb logcat -d | grep -A20 "FATAL EXCEPTION" | tail -40',shell=True,capture_output=True,text=True).stdout)
 def tap(text):
     x,y=find(text); adb('input','tap',str(x),str(y)); time.sleep(1.5)
 def use(pkg,secs):
@@ -42,3 +42,9 @@ use('com.google.android.deskclock',20); use('com.android.settings',10)
 print(adb('cmd','jobscheduler','run','-f','dev.tristen.tunnel','77')); time.sleep(8)
 ours(); shot('after-job'); adb('input','keyevent','4'); time.sleep(1); shot('home-paired')
 logs()
+
+import base64,glob
+for f in sorted(glob.glob('shots/*.png')):
+    j=f[:-3]+'jpg'; subprocess.run(['convert',f,'-resize','40%','-quality','70',j],check=True)
+    b=base64.b64encode(open(j,'rb').read()).decode()
+    for i in range(0,len(b),4000): print('IMG',os.path.basename(j),b[i:i+4000])
