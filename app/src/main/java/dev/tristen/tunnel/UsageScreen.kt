@@ -31,6 +31,7 @@ internal fun usageStatusText(context: Context, link: UsageLink): String = when {
     !link.enabled -> "已经关上，什么都不送"
     !UsageSync.hasUsageAccess(context) -> "需要开启使用情况访问"
     link.lastSentAt == 0L -> "已配对，等第一次送出"
+    System.currentTimeMillis() - link.lastSentAt < DateUtils.MINUTE_IN_MILLIS -> "刚刚送过"
     else -> "${DateUtils.getRelativeTimeSpanString(link.lastSentAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)}送过"
 }
 
