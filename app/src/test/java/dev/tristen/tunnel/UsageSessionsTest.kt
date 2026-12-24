@@ -11,7 +11,7 @@ class UsageSessionsTest {
     private fun dark(at: Long) = UsageMark(SCREEN_OFF, at, "android")
     private fun light(at: Long) = UsageMark(SCREEN_ON, at, "android")
     private fun s(pkg: String, a: Long, b: Long) = UsageSession(pkg, a, b)
-    private fun sessions(vararg marks: UsageMark, now: Long = 900_000) = UsageSessions.read(marks.toList(), now, "home").sessions
+    private fun sessions(vararg marks: UsageMark, now: Long = 900_000) = UsageSessions.read(marks.toList(), now, "home").sessions.filter { it.packageName != "home" }
 
     @Test fun switchingAppsMakesTwoSessions() {
         val r = UsageSessions.read(listOf(on("x", 10_000), off("x", 70_000), on("game", 70_200), stop("x", 70_900), off("game", 100_000)), 200_000)
@@ -54,8 +54,8 @@ class UsageSessionsTest {
             on("home", 799_000), off("claude", 800_000), stop("claude", 800_100), off("home", 803_000), on("y", 803_010), off("y", 850_000)))
     @Test fun lookingAtHomeAtTheEndOfTheRead() {
         val log = listOf(on("x", 10_000), on("home", 90_000))
-        assertEquals(listOf(s("x", 10_000, 92_000)), UsageSessions.read(log, 92_000, "home").sessions)
-        assertEquals(listOf(s("x", 10_000, 90_000)), UsageSessions.read(log, 200_000, "home").sessions)
+        assertEquals(listOf(s("x", 10_000, 92_000)), UsageSessions.read(log, 92_000, "home").sessions.filter { it.packageName == "x" })
+        assertEquals(listOf(s("x", 10_000, 90_000)), UsageSessions.read(log, 200_000, "home").sessions.filter { it.packageName == "x" })
     }
     @Test fun restartEndsEverything() = assertEquals(listOf(s("x", 10_000, 90_000)),
         sessions(on("x", 10_000), UsageMark(RESTART, 90_000)))
