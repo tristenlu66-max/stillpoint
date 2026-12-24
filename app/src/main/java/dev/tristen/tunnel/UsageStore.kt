@@ -23,7 +23,7 @@ object UsageStore {
     private const val EPOCH = "epoch"
     private const val ENABLED_AT = "enabled_at"
     private const val RULES = "rules"
-    private const val CURRENT_RULES = 2
+    private const val CURRENT_RULES = 3
     private const val LINKED_FROM = "linked_from"
     private const val VISIBLE_FROM = "visible_from:"
 
@@ -46,16 +46,17 @@ object UsageStore {
     fun shareableFrom(context: Context) = maxOf(enabledAt(context), prefs(context).getLong(LINKED_FROM, startOfToday()))
 
     /**
-     * 0.3.0 missed time. Read today again from midnight, but only if the switch was never touched:
-     * otherwise there may be a stretch the user meant to keep, and nothing recorded where it was.
+     * Earlier versions missed time. Read again from as far back as may be shared. Before rules 2
+     * nothing recorded when the switch was turned back on, so then only if it was never touched.
      */
     @Synchronized fun upgradeRules(context: Context) {
         val p = prefs(context)
         if (p.getString(TOKEN, null) == null) return
         if (!p.contains(LINKED_FROM)) p.edit().putLong(LINKED_FROM, startOfToday()).apply()
-        if (p.getInt(RULES, 1) >= CURRENT_RULES) return
+        val rules = p.getInt(RULES, 1)
+        if (rules >= CURRENT_RULES) return
         val edit = p.edit().putInt(RULES, CURRENT_RULES)
-        if (epoch(context) == 1) edit.putLong(CURSOR, minOf(cursor(context), startOfToday()))
+        if (rules >= 2 || epoch(context) == 1) edit.putLong(CURSOR, minOf(cursor(context), shareableFrom(context)))
         else edit.putLong(ENABLED_AT, System.currentTimeMillis())
         edit.apply()
     }

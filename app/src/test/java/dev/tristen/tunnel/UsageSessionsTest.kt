@@ -45,7 +45,18 @@ class UsageSessionsTest {
         sessions(on("douyin", 10_000), off("douyin", 60_000), on("douyin", 60_200), stop("douyin", 70_000), off("douyin", 800_000)))
     @Test fun lostPauseEndsAtTheStop() = assertEquals(listOf(s("x", 10_000, 90_000)), sessions(on("x", 10_000), stop("x", 90_000)))
     @Test fun goingHomeEndsAnAppWhosePauseWasLost() = assertEquals(listOf(s("x", 10_000, 90_000)),
-        sessions(on("x", 10_000), on("home", 90_000), off("home", 90_500)))
+        sessions(on("x", 10_000), on("home", 90_000), off("home", 98_000)))
+    @Test fun openingAnotherAppFromHomeEndsAnAppWhosePauseWasLost() = assertEquals(listOf(s("x", 10_000, 90_000), s("y", 91_510, 95_000)),
+        sessions(on("x", 10_000), on("home", 90_000), off("home", 91_500), on("y", 91_510), off("y", 95_000)))
+    // Seen on a vivo phone: the launcher flashes by and the app beneath is never paused.
+    @Test fun launcherFlashDoesNotEndTheApp() = assertEquals(listOf(s("claude", 10_000, 800_000), s("y", 803_010, 850_000)),
+        sessions(on("claude", 10_000), on("home", 60_000), off("home", 60_060), stop("home", 60_090), on("home", 105_000), off("home", 105_070),
+            on("home", 799_000), off("claude", 800_000), stop("claude", 800_100), off("home", 803_000), on("y", 803_010), off("y", 850_000)))
+    @Test fun lookingAtHomeAtTheEndOfTheRead() {
+        val log = listOf(on("x", 10_000), on("home", 90_000))
+        assertEquals(listOf(s("x", 10_000, 92_000)), UsageSessions.read(log, 92_000, "home").sessions)
+        assertEquals(listOf(s("x", 10_000, 90_000)), UsageSessions.read(log, 200_000, "home").sessions)
+    }
     @Test fun restartEndsEverything() = assertEquals(listOf(s("x", 10_000, 90_000)),
         sessions(on("x", 10_000), UsageMark(RESTART, 90_000)))
     @Test fun splitScreenCountsBoth() = assertEquals(listOf(s("x", 10_000, 90_000), s("y", 20_000, 80_000)),

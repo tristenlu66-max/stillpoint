@@ -12,8 +12,8 @@ android {
         applicationId = "dev.tristen.tunnel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.2"
+        versionCode = 12
+        versionName = "0.3.3"
         // Tests point this at a stand-in server: -PusageEndpoint=http://10.0.2.2:8099/
         val usageEndpoint = providers.gradleProperty("usageEndpoint").getOrElse("https://vhflmbvjiajmhxxgxqpu.supabase.co/functions/v1/phone-usage")
         buildConfigField("String", "USAGE_ENDPOINT", "\"$usageEndpoint\"")

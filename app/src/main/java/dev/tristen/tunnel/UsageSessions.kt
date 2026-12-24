@@ -26,6 +26,14 @@ object UsageSessions {
     /** A screen that has been "open" longer than this lost its closing event. */
     private const val MAX_OPEN = 86_400_000L
 
+    /**
+     * A finger brushing the bottom edge resumes the launcher for a blink while the app beneath
+     * stays resumed, and nothing is logged when it goes away. Longer than this is a real visit home.
+     */
+    private const val HOME_STAY = 5_000L
+    /** Another app opening this soon after the launcher closes was started from it. */
+    private const val LAUNCH_GAP = 1_000L
+
     private class Screen(val since: Long) { var doubledAt: Long? = null; var doubtfulPause: Long? = null }
     private class App {
         val screens = HashMap<String, Screen>()
@@ -35,10 +43,12 @@ object UsageSessions {
         val spans = mutableListOf<LongArray>()
     }
 
-    /** [home] is the launcher: once it is in front, whatever was open before it has been left. */
+    /** [home] is the launcher: once it has really been in front, whatever was open before it has been left. */
     fun read(marks: List<UsageMark>, now: Long, home: String? = null): UsageReading {
         val apps = LinkedHashMap<String, App>()
         var screenOn = true
+        var homeSince: Long? = null
+        var homeLeft: Long? = null
 
         fun open(app: App, at: Long) { if (screenOn && app.screens.isNotEmpty() && app.openedAt == null) app.openedAt = at }
         fun close(app: App, at: Long) {
@@ -47,14 +57,24 @@ object UsageSessions {
             val last = app.spans.lastOrNull()
             if (last != null && from - last[1] <= MERGE_GAP) last[1] = at else app.spans += longArrayOf(from, at)
         }
-        fun clearAll(at: Long, except: String? = null) = apps.forEach { (name, app) -> if (name != except) { close(app, at); app.screens.clear() } }
+        /** Apps opened before [since] whose closing event never came: they ended when the launcher appeared. */
+        fun leaveFor(since: Long, opening: String? = null) = apps.forEach { (name, app) ->
+            if (name == home || name == opening || app.screens.isEmpty() || app.screens.values.any { it.since >= since }) return@forEach
+            app.screens.clear()
+            close(app, since)
+            app.spans.removeAll { it[0] >= since }
+            app.spans.lastOrNull()?.let { it[1] = minOf(it[1], since) }
+        }
 
         for (mark in marks) {
             val at = mark.at
             when (mark.kind) {
                 UsageMark.Kind.RESUMED -> {
                     if (!screenOn) { screenOn = true; apps.values.forEach { open(it, at) } }
-                    if (mark.packageName == home) clearAll(at, except = home)
+                    if (mark.packageName == home) { homeSince = at; homeLeft = null }
+                    else homeSince?.let { since ->
+                        if (homeLeft?.let { at - it > LAUNCH_GAP } != true) leaveFor(since, opening = mark.packageName)
+                    }
                     for ((name, other) in apps) if (name != mark.packageName) {
                         val left = other.screens.filterValues { screen -> screen.doubtfulPause?.let { at - it <= SWAP_WINDOW } == true }
                         if (left.isEmpty()) continue
@@ -67,6 +87,10 @@ object UsageSessions {
                     open(app, at)
                 }
                 UsageMark.Kind.PAUSED, UsageMark.Kind.STOPPED -> {
+                    if (mark.packageName == home && mark.kind == UsageMark.Kind.PAUSED) homeSince?.let { since ->
+                        if (homeLeft == null) homeLeft = at
+                        if (at - since > HOME_STAY) leaveFor(since)
+                    }
                     val app = apps[mark.packageName] ?: continue
                     if (mark.kind == UsageMark.Kind.PAUSED) app.stopsDue += mark.className
                     else if (app.stopsDue.remove(mark.className)) continue
@@ -82,9 +106,11 @@ object UsageSessions {
                 }
                 UsageMark.Kind.SCREEN_OFF -> { apps.values.forEach { close(it, at) }; screenOn = false }
                 UsageMark.Kind.SCREEN_ON -> if (!screenOn) { screenOn = true; apps.values.forEach { open(it, at) } }
-                UsageMark.Kind.RESTART -> { clearAll(at); screenOn = true }
+                UsageMark.Kind.RESTART -> { apps.values.forEach { close(it, at); it.screens.clear() }; screenOn = true; homeSince = null; homeLeft = null }
             }
         }
+
+        homeSince?.let { if (homeLeft == null && now - it > HOME_STAY) leaveFor(it) }
 
         var resumeFrom = now - OVERLAP
         for (app in apps.values) {
