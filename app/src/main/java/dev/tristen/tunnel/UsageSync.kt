@@ -6,6 +6,7 @@ import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.app.usage.UsageEvents
+import android.app.usage.UsageStats
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
@@ -61,6 +62,7 @@ object UsageSync {
 
     /** Blocking. Call off the main thread. */
     @Synchronized fun run(context: Context): Result = runCatching {
+        UsageStore.upgradeRules(context)
         val link = UsageStore.get(context)
         val token = link.token ?: return Result.UNPAIRED
         if (!link.enabled) return Result.OFF
@@ -68,8 +70,8 @@ object UsageSync {
         val epoch = UsageStore.epoch(context)
         val now = System.currentTimeMillis()
         val from = UsageStore.cursor(context).coerceIn(now - MAX_LOOKBACK, now)
-        val reading = UsageSessions.read(marks(context, from, now), now)
         val home = context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        val reading = UsageSessions.read(marks(context, from, now), now, home)
         val labels = HashMap<String, String?>()
         val rows = reading.sessions.mapNotNull { session ->
             val pkg = session.packageName
@@ -79,10 +81,15 @@ object UsageSync {
             if (start >= session.end) return@mapNotNull null
             JSONObject().put("package", pkg).put("label", label).put("start", start).put("end", session.end)
         }
+        val totals = systemTotals(context, now).mapNotNull { (pkg, stat) ->
+            if (pkg == context.packageName || pkg == home || pkg in link.hidden) return@mapNotNull null
+            labels.getOrPut(pkg) { labelOf(context, pkg) } ?: return@mapNotNull null
+            JSONObject().put("package", pkg).put("from", stat.firstTimeStamp).put("ms", stat.totalTimeInForeground)
+        }
         // Even an empty round is sent, so a quiet phone and a dead one do not look alike.
         for (chunk in rows.chunked(CHUNK).ifEmpty { listOf(emptyList()) }) {
             if (UsageStore.epoch(context) != epoch) return Result.OFF
-            val (status, _) = post(JSONObject().put("version", version(context)).put("sessions", JSONArray(chunk)), token)
+            val (status, _) = post(JSONObject().put("version", version(context)).put("sessions", JSONArray(chunk)).put("totals", JSONArray(totals)), token)
             if (status == 401) { if (UsageStore.epoch(context) == epoch) UsageStore.unpair(context); return Result.UNPAIRED }
             if (status != 200) return Result.FAILED
         }
@@ -110,6 +117,19 @@ object UsageSync {
         if (pm.getLaunchIntentForPackage(pkg) == null) null else pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrNull()
 
+    /**
+     * Android's own count for today, sent alongside so the two can be compared. It cannot be cut
+     * at a moment, so it is left out for any day on which the app or the whole feature was off.
+     */
+    private fun systemTotals(context: Context, now: Long): Map<String, UsageStats> {
+        val midnight = UsageStore.startOfToday()
+        if (UsageStore.enabledAt(context) >= midnight) return emptyMap()
+        return context.getSystemService(UsageStatsManager::class.java)
+            .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, midnight, now).orEmpty()
+            .filter { it.totalTimeInForeground > 0 && it.lastTimeUsed >= midnight && UsageStore.visibleFrom(context, it.packageName) < midnight }
+            .groupBy { it.packageName }.mapValues { (_, stats) -> stats.maxBy { it.firstTimeStamp } }
+    }
+
     private fun marks(context: Context, from: Long, to: Long): List<UsageMark> {
         val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(from, to) ?: return emptyList()
         val event = UsageEvents.Event()
@@ -120,7 +140,10 @@ object UsageSync {
             val kind = when (event.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> UsageMark.Kind.RESUMED
                 UsageEvents.Event.ACTIVITY_PAUSED -> UsageMark.Kind.PAUSED
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN, UsageEvents.Event.DEVICE_SHUTDOWN -> UsageMark.Kind.SCREEN_OFF
+                UsageEvents.Event.ACTIVITY_STOPPED -> UsageMark.Kind.STOPPED
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> UsageMark.Kind.SCREEN_OFF
+                UsageEvents.Event.SCREEN_INTERACTIVE -> UsageMark.Kind.SCREEN_ON
+                UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> UsageMark.Kind.RESTART
                 else -> null
             } ?: continue
             marks += UsageMark(kind, event.timeStamp, event.packageName ?: "", event.className ?: "")

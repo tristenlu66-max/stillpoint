@@ -21,6 +21,9 @@ object UsageStore {
     private const val CURSOR = "cursor"
     private const val LAST_SENT = "last_sent"
     private const val EPOCH = "epoch"
+    private const val ENABLED_AT = "enabled_at"
+    private const val RULES = "rules"
+    private const val CURRENT_RULES = 2
     private const val VISIBLE_FROM = "visible_from:"
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,11 +37,27 @@ object UsageStore {
     /** Changes whenever the switch or the pairing changes, so a sync already in flight cannot undo it. */
     fun epoch(context: Context) = prefs(context).getInt(EPOCH, 0)
 
+    fun startOfToday(): Long = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    /** Time before this must not leave the phone, except on the day of pairing, which counts from midnight. */
+    fun enabledAt(context: Context) = prefs(context).getLong(ENABLED_AT, 0)
+
+    /**
+     * 0.3.0 missed time. Read today again from midnight, but only if the switch was never touched:
+     * otherwise there may be a stretch the user meant to keep, and nothing recorded where it was.
+     */
+    @Synchronized fun upgradeRules(context: Context) {
+        val p = prefs(context)
+        if (p.getString(TOKEN, null) == null || p.getInt(RULES, 1) >= CURRENT_RULES) return
+        val edit = p.edit().putInt(RULES, CURRENT_RULES)
+        if (epoch(context) == 1) edit.putLong(CURSOR, minOf(cursor(context), startOfToday()))
+        else edit.putLong(ENABLED_AT, System.currentTimeMillis())
+        edit.apply()
+    }
+
     @Synchronized fun pair(context: Context, token: String, viewer: String, deviceName: String) {
-        val today = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val epoch = epoch(context)
         prefs(context).edit().clear().putString(TOKEN, token).putString(VIEWER, viewer).putString(DEVICE, deviceName)
-            .putBoolean(ENABLED, true).putLong(CURSOR, today).putInt(EPOCH, epoch + 1).apply()
+            .putBoolean(ENABLED, true).putLong(CURSOR, startOfToday()).putInt(EPOCH, epoch + 1).putInt(RULES, CURRENT_RULES).apply()
     }
     @Synchronized fun unpair(context: Context) {
         val epoch = epoch(context)
@@ -47,7 +66,7 @@ object UsageStore {
     /** Turning it back on starts from now. The time it was off is never sent. */
     @Synchronized fun setEnabled(context: Context, enabled: Boolean) {
         val edit = prefs(context).edit().putBoolean(ENABLED, enabled).putInt(EPOCH, epoch(context) + 1)
-        if (enabled) edit.putLong(CURSOR, System.currentTimeMillis())
+        if (enabled) edit.putLong(CURSOR, System.currentTimeMillis()).putLong(ENABLED_AT, System.currentTimeMillis())
         edit.apply()
     }
     @Synchronized fun setHidden(context: Context, packageName: String, hide: Boolean) {
