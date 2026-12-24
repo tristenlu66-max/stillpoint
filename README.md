@@ -39,7 +39,7 @@
 ### 隐私与边界
 
 - 所有专注状态和白名单仅保存在本机。
-- **使用时长（可选）**：默认关闭，不配对就不联网。配对后，会定时把每个应用的名称、包名和起止时间送到作者自己的服务器；不读取也不发送任何应用里的内容。可以单独关掉某个应用，也可以整个关掉，关掉期间的时间不会补送。手机上的凭据只能写入，不能读出记录。
+- **使用时长（可选）**：默认关闭，不配对就不联网。配对后，会定时把每个应用的名称、包名、起止时间和系统统计的当天总时长送到作者自己的服务器；不读取也不发送任何应用里的内容。可以单独关掉某个应用，也可以整个关掉，关掉期间的时间不会补送。手机上的凭据只能写入，不能读出记录。
 - 不使用 VPN，不修改 DNS、Wi-Fi、移动网络或其他应用的配置。
 - 不杀后台进程，不使用 Device Owner、Device Admin、Kiosk 或 Lock Task。
 - 无障碍权限仅用于判断当前前台应用，并在专注时显示本应用的拦截浮层。
@@ -93,7 +93,7 @@ On some Android / vivo devices, an Accessibility Service from a sideloaded app m
 ### Privacy and boundaries
 
 - Focus state and the whitelist remain on-device.
-- **Usage sharing (optional)**: off by default, with no network use until paired. Once paired, the app periodically sends each app’s name, package name, and start and end times to the author’s own server; it never reads or sends in-app content. Single apps or the whole feature can be turned off, and time spent while off is never sent later. The credential on the phone can only write, not read records back.
+- **Usage sharing (optional)**: off by default, with no network use until paired. Once paired, the app periodically sends each app’s name, package name, and start and end times, and Android’s own daily total to the author’s own server; it never reads or sends in-app content. Single apps or the whole feature can be turned off, and time spent while off is never sent later. The credential on the phone can only write, not read records back.
 - The app does not use VPN, or modify DNS, Wi-Fi, mobile networking, or other apps’ settings.
 - It does not kill background processes or use Device Owner, Device Admin, kiosk, or Lock Task modes.
 - Accessibility is used only to identify the foreground app and show this app’s blocking overlay during an active session.
