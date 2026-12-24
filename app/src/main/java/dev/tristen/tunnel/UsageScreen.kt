@@ -79,6 +79,8 @@ internal fun usageStatusText(context: Context, link: UsageLink): String = when {
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmTrace by remember { mutableStateOf(false) }
+    var traceNote by remember { mutableStateOf<String?>(null) }
     var confirmUnpair by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val access = UsageSync.hasUsageAccess(context)
@@ -107,6 +109,10 @@ internal fun usageStatusText(context: Context, link: UsageLink): String = when {
                         }
                     }) { Text(if (busy) "正在送…" else "现在送一次") }
                 }
+                if (link.enabled && access) {
+                    TextButton(enabled = !busy, contentPadding = PaddingValues(0.dp), onClick = { confirmTrace = true }) { Text("时间对不上？送一份原始流水") }
+                    traceNote?.let { Text(it, fontSize = 13.sp, color = Moss) }
+                }
                 message?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
             }
             Spacer(Modifier.height(20.dp))
@@ -123,6 +129,20 @@ internal fun usageStatusText(context: Context, link: UsageLink): String = when {
         }
         item { TextButton(onClick = { confirmUnpair = true }) { Text("解除这部手机的配对") } }
     }
+    if (confirmTrace) AlertDialog(
+        onDismissRequest = { confirmTrace = false },
+        title = { Text("送一份原始流水？") },
+        text = { Text("把手机自己记下的最近一天打开、离开应用和亮屏熄屏的时刻，原样送给${link.viewer}查漏记，桌面和系统界面也算在内。不含任何内容，关掉的应用不送。只送这一次。") },
+        confirmButton = { TextButton(onClick = {
+            confirmTrace = false; busy = true; traceNote = "正在送…"
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { UsageSync.sendTrace(context) }
+                traceNote = if (result == UsageSync.Result.SENT) "流水送到了" else "没送出去，等一下再点一次"
+                busy = false
+            }
+        }) { Text("送") } },
+        dismissButton = { TextButton(onClick = { confirmTrace = false }) { Text("先不送") } }
+    )
     if (confirmUnpair) AlertDialog(
         onDismissRequest = { confirmUnpair = false },
         title = { Text("解除配对？") },
