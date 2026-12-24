@@ -32,6 +32,10 @@ object UsageSync {
     private const val NUDGE_GAP = 15 * 60_000L
     private const val CHUNK = 500
     private const val MAX_LOOKBACK = 7 * 86_400_000L
+    private const val TRACE_LENGTH = 86_400_000L
+    private const val MAX_TRACE = 12_000
+    /** Configuration changes, shortcuts, standby buckets and notifications say nothing about what was open. */
+    private val NOT_TRACED = setOf(UsageEvents.Event.CONFIGURATION_CHANGE, UsageEvents.Event.SHORTCUT_INVOCATION, 10, 11, 12)
     @Volatile private var lastNudge = 0L
 
     fun hasUsageAccess(context: Context): Boolean {
@@ -95,6 +99,38 @@ object UsageSync {
         }
         UsageStore.markSent(context, epoch, reading.resumeFrom)
         Result.SENT
+    }.getOrDefault(Result.FAILED)
+
+    /**
+     * Blocking, and only ever started by a tap. Sends the last day of Android's own log as it stands,
+     * to find out why time went missing: when, what kind of event, which app, and which of its screens
+     * by number. Screen names stay here, since some of them say what was being looked at.
+     */
+    @Synchronized fun sendTrace(context: Context): Result = runCatching {
+        UsageStore.upgradeRules(context)
+        val link = UsageStore.get(context)
+        val token = link.token ?: return Result.UNPAIRED
+        if (!link.enabled) return Result.OFF
+        if (!hasUsageAccess(context)) return Result.NO_PERMISSION
+        val epoch = UsageStore.epoch(context)
+        val now = System.currentTimeMillis()
+        val from = maxOf(now - TRACE_LENGTH, UsageStore.shareableFrom(context))
+        val log = context.getSystemService(UsageStatsManager::class.java).queryEvents(from, now) ?: return Result.FAILED
+        val event = UsageEvents.Event()
+        val packages = LinkedHashMap<String, Int>()
+        val screens = HashMap<String, Int>()
+        val rows = ArrayDeque<JSONArray>()
+        while (log.hasNextEvent()) {
+            log.getNextEvent(event)
+            val pkg = event.packageName ?: ""
+            if (event.eventType in NOT_TRACED || pkg in link.hidden || event.timeStamp < UsageStore.visibleFrom(context, pkg)) continue
+            val screen = event.className?.let { screens.getOrPut("$pkg/$it") { screens.size + 1 } } ?: 0
+            rows += JSONArray().put(event.timeStamp).put(event.eventType).put(packages.getOrPut(pkg) { packages.size }).put(screen)
+            if (rows.size > MAX_TRACE) rows.removeFirst()
+        }
+        if (UsageStore.epoch(context) != epoch) return Result.OFF
+        val body = JSONObject().put("action", "trace").put("from", from).put("packages", JSONArray(packages.keys)).put("events", JSONArray(rows))
+        if (post(body, token).first == 200) Result.SENT else Result.FAILED
     }.getOrDefault(Result.FAILED)
 
     /** Blocking. Returns null on success, otherwise what to tell the user. */

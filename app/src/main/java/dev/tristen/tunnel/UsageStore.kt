@@ -24,6 +24,7 @@ object UsageStore {
     private const val ENABLED_AT = "enabled_at"
     private const val RULES = "rules"
     private const val CURRENT_RULES = 2
+    private const val LINKED_FROM = "linked_from"
     private const val VISIBLE_FROM = "visible_from:"
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -41,13 +42,18 @@ object UsageStore {
     /** Time before this must not leave the phone, except on the day of pairing, which counts from midnight. */
     fun enabledAt(context: Context) = prefs(context).getLong(ENABLED_AT, 0)
 
+    /** Nothing before this may be sent: midnight of the pairing day, or the last time the switch was turned on. */
+    fun shareableFrom(context: Context) = maxOf(enabledAt(context), prefs(context).getLong(LINKED_FROM, startOfToday()))
+
     /**
      * 0.3.0 missed time. Read today again from midnight, but only if the switch was never touched:
      * otherwise there may be a stretch the user meant to keep, and nothing recorded where it was.
      */
     @Synchronized fun upgradeRules(context: Context) {
         val p = prefs(context)
-        if (p.getString(TOKEN, null) == null || p.getInt(RULES, 1) >= CURRENT_RULES) return
+        if (p.getString(TOKEN, null) == null) return
+        if (!p.contains(LINKED_FROM)) p.edit().putLong(LINKED_FROM, startOfToday()).apply()
+        if (p.getInt(RULES, 1) >= CURRENT_RULES) return
         val edit = p.edit().putInt(RULES, CURRENT_RULES)
         if (epoch(context) == 1) edit.putLong(CURSOR, minOf(cursor(context), startOfToday()))
         else edit.putLong(ENABLED_AT, System.currentTimeMillis())
@@ -57,7 +63,7 @@ object UsageStore {
     @Synchronized fun pair(context: Context, token: String, viewer: String, deviceName: String) {
         val epoch = epoch(context)
         prefs(context).edit().clear().putString(TOKEN, token).putString(VIEWER, viewer).putString(DEVICE, deviceName)
-            .putBoolean(ENABLED, true).putLong(CURSOR, startOfToday()).putInt(EPOCH, epoch + 1).putInt(RULES, CURRENT_RULES).apply()
+            .putBoolean(ENABLED, true).putLong(CURSOR, startOfToday()).putLong(LINKED_FROM, startOfToday()).putInt(EPOCH, epoch + 1).putInt(RULES, CURRENT_RULES).apply()
     }
     @Synchronized fun unpair(context: Context) {
         val epoch = epoch(context)
